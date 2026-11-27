@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased] - 2026-11-14
 
 ### Changed
+- Renamed the repository from `llm-play-factorio` to `llm-speedrun-factorio` (README title, game server name, `lpf` package description); the old name now belongs to a separate repository for casual play.
 - `factorio-agents.service` pulls up the whole stack: `Requires=factorio.service` (already there) plus `Wants=factorio-dashboard.service`, so `systemctl --user start factorio-agents` starts the game server, the dashboard and the agents; all three units stay disabled (no start at boot).
 - `MAX_TOKENS` env: `none` (or `max`) sends no `max_tokens`, so each reply may use the model's own maximum; a number caps it (default 6000 workers / 4000 coach). `factorio-agents.service` sets `none`: a design task had a 6000-token reply cut before its tool call (99 s of reasoning, nothing done).
 - Worker prompt asks for rectangular reusable modules (export_blueprint once, then build_blueprint copies) and one finished mining site per ore patch: the human found agents never reuse a layout and scatter half-built mining sites.

@@ -1,4 +1,4 @@
-# llm-play-factorio
+# llm-speedrun-factorio
 
 ![status page of the OpenCode Go run](docs/dashboard.png)
 

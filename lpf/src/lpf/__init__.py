@@ -1,1 +1,1 @@
-"""llm-play-factorio support library: protos, blueprint codec, scenes, schematic renderer."""
+"""llm-speedrun-factorio support library: protos, blueprint codec, scenes, schematic renderer."""
