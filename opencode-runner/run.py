@@ -205,18 +205,21 @@ class Supervisor:
     async def game_loop(self) -> None:
         last_tick, last_wall = None, None
         while not self.stop.is_set():
-            k = await self.read_kpi()
-            if k:
-                self.kpi = k
-                self.kpi_hist.append((now(), k))
-                if last_tick is not None and now() > last_wall:
-                    self.ups = (k["tick"] - last_tick) / (now() - last_wall)
-                last_tick, last_wall = k["tick"], now()
-                with (self.root / "kpi.jsonl").open("a") as fh:
-                    fh.write(json.dumps({**k, "wall": iso(now()), "ups": round(self.ups, 1)}) + "\n")
-                if abs(k.get("speed", 1) - self.speed) > 0.01:
-                    await self.rcon_exec(f"/silent-command game.speed = {self.speed}")
-                    log.info("game speed %s -> %s", k.get("speed"), self.speed)
+            try:
+                k = await self.read_kpi()
+                if k:
+                    self.kpi = k
+                    self.kpi_hist.append((now(), k))
+                    if last_tick is not None and now() > last_wall:
+                        self.ups = (k["tick"] - last_tick) / (now() - last_wall)
+                    last_tick, last_wall = k["tick"], now()
+                    with (self.root / "kpi.jsonl").open("a") as fh:
+                        fh.write(json.dumps({**k, "wall": iso(now()), "ups": round(self.ups, 1)}) + "\n")
+                    if abs(k.get("speed", 1) - self.speed) > 0.01:
+                        await self.rcon_exec(f"/silent-command game.speed = {self.speed}")
+                        log.info("game speed %s -> %s", k.get("speed"), self.speed)
+            except Exception as ex:  # noqa: BLE001 — one bad sample must not end KPI and speed upkeep for the run
+                log.warning("game loop tick failed: %r", ex)
             await self._sleep(KPI_EVERY)
 
     async def _sleep(self, s: float) -> None:

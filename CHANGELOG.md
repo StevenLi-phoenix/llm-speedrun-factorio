@@ -62,6 +62,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - README: status-page screenshot, `opencode-runner/` layout row and a server-run section.
 
 ### Fixed
+- Runner `game_loop` logs a failed KPI tick and keeps going: one RCON error while re-setting `game.speed` ended the task for the rest of the run (KPI, UPS and speed upkeep stopped with no error).
 - Worker prompt and directives ask for at least 2 techs queued (the queue held a single tech, so the labs would idle the moment it finished).
 - The coach's view of the previous board no longer starts with the 2.6k-char directives block (it filled the 2.5k slice, hiding the board text and duplicating the directives section): `board_body` cuts it out.
 - Coach prompt: no invented tech names (`advanced-electronics`, `advanced-material-processing-3` do not exist), no hand-written researched-tech count, and a paused worker's priorities go to an active worker.
