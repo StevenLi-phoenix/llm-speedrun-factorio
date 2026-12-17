@@ -344,6 +344,15 @@ async def test_full_board_moves_oldest_signed_lines_to_the_archive(server):
     # the reply says what moved
     text, err = await call(server, "team_board", action="append", text="z" * 900, character="nyx-a")
     assert not err and "moved to the archive" in text
+    # a lead's rewrite keeps the lines as "- [HH:MMZ who]" (no date): they are archived the same way
+    rewritten = "PLAN v2\n" + "".join(f"- [10:{i:02d}Z nyx-b] old {i:02d} " + "w" * 400 + "\n" for i in range(36))
+    _, err = await call(server, "team_board", action="write", text=rewritten,
+                        version=json.loads((await call(server, "team_board"))[0])["version"])
+    assert not err
+    text, err = await call(server, "team_board", action="append", text="fresh " + "v" * 900, character="nyx-a")
+    assert not err and "moved to the archive" in text
+    board = json.loads((await call(server, "team_board"))[0])["text"]
+    assert board.startswith("PLAN v2\n") and "fresh " in board and "old 00 " not in board
     # a plan alone over the limit is still refused
     text, err = await call(server, "team_board", action="write", text="p" * (M.BOARD_MAX_CHARS + 5),
                            version=json.loads((await call(server, "team_board"))[0])["version"])
@@ -359,7 +368,8 @@ async def test_team_status_flags_infinite_only_research_and_stale_characters(ser
     class Live(FakeRcon):
         status = {"tick": 600, "paused": False, "players": [], "research": "steel-plate-productivity",
                   "research_progress": 11, "research_queue": ["steel-plate-productivity"], "techs_done": 181,
-                  "techs_total": 320, "rockets_launched": 44, "infinite_only": True, "finite_available": 12}
+                  "techs_total": 320, "rockets_launched": 44, "infinite_only": True, "finite_available": 12,
+                  "finite_ready": 9, "finite_ready_names": ["research-speed-6", "turbo-transport-belt"]}
 
         async def exec(self, cmd):
             if "finite_available" in cmd:
@@ -373,9 +383,17 @@ async def test_team_status_flags_infinite_only_research_and_stale_characters(ser
     server.servers["mini"].rcon = Live()
     text, err = await call(server, "team_status")
     assert not err
-    assert "! only infinite technologies are queued while 12 finite ones" in text
+    assert ("! only infinite technologies are queued while 9 finite ones are researchable now (prerequisites done, "
+            "every science pack they need has been made by your force): research-speed-6, turbo-transport-belt, ...") in text
     assert "nyx-mall: idle 1725s — no call for 28 min; is its agent still running?" in text
     assert "nyx-power: idle 3s" in text and "nyx-power: idle 3s —" not in text
+    # the agent's own silence counts, not the character's: a busy character (low idle_s) whose agent stopped
+    import types
+    server.sessions[("mini", "nyx-power")] = types.SimpleNamespace(
+        last_used=time.monotonic() - 1259, last_tool="inspect_entity", calls=6)
+    text, _ = await call(server, "team_status")
+    assert "nyx-power: idle 3s, last tool inspect_entity 1259s ago, 6 calls — no call for 20 min" in text
+    del server.sessions[("mini", "nyx-power")]
     Live.status = {**Live.status, "infinite_only": False}
     text, _ = await call(server, "team_status")
     assert "only infinite" not in text

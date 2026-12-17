@@ -56,7 +56,8 @@ READ_ONLY_ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False, "idempo
 # a bound character with no call for this long is flagged in team_status (its agent may have stopped)
 STALE_CHARACTER_S = 15 * 60
 # a line team_board append wrote: "- [2026-12-17 08:23Z nyx-mall] ..."
-SIGNED_LINE_RE = re.compile(r"^- \[\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z [^\]]*\] ")
+# "- [2026-12-17 11:03Z who] ..." as append writes it, or "- [11:03Z who] ..." as a lead's rewrite keeps it
+SIGNED_LINE_RE = re.compile(r"^- \[(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}Z [^\]]*\] ")
 TEAM_TOOLS = ("team_status", "team_board", "play_guide")
 # Tools whose timeout_s is a blocking wait in the tool call itself (elsewhere
 # timeout_s is a job's own limit and returns at once).
@@ -149,9 +150,13 @@ pcall(function() out.rockets_launched=f.rockets_launched end)
 pcall(function() local function inf(t) return t.prototype.max_level>=4294967295 end
 local cur=f.current_research local only=cur~=nil and inf(cur)
 for _,t in ipairs(f.research_queue or {}) do if not inf(t) then only=false end end
-local n=0 for _,t in pairs(f.technologies) do if t.enabled and not t.researched and not inf(t) and not t.prototype.research_trigger then
-local ok=true for _,p in pairs(t.prerequisites) do if not p.researched then ok=false break end end if ok then n=n+1 end end end
-out.infinite_only=only out.finite_available=n end)
+local made={} for _,s in pairs(game.surfaces) do pcall(function() for k,c in pairs(f.get_item_production_statistics(s).input_counts) do if c>0 then made[k]=true end end end) end
+local n,ready=0,{} for _,t in pairs(f.technologies) do if t.enabled and not t.researched and not inf(t) and not t.prototype.research_trigger then
+local ok=true for _,p in pairs(t.prerequisites) do if not p.researched then ok=false break end end
+if ok then n=n+1 local have=true for _,i in pairs(t.research_unit_ingredients) do if not made[i.name] then have=false break end end
+if have then ready[#ready+1]={t.prototype.order or t.name,t.name} end end end end
+table.sort(ready,function(a,b) return a[1]<b[1] end) local names={} for i=1,math.min(8,#ready) do names[i]=ready[i][2] end
+out.infinite_only=only out.finite_available=n out.finite_ready=#ready out.finite_ready_names=names end)
 pcall(function() local ps,n={},0 for _,p in pairs(f.platforms) do n=n+1 if #ps<12 then ps[#ps+1]={name=p.name,location=p.space_location and p.space_location.name or nil,destination=p.space_connection and p.space_connection.name or nil} end end out.platforms=ps out.platform_count=n end)
 pcall(function() local s={} for _,surf in pairs(game.surfaces) do if surf.planet then s[#s+1]=surf.name end end out.planets=s end)
 rcon.print(helpers.table_to_json(out))""".replace("\n", " ")
@@ -520,11 +525,13 @@ class MultiServer:
                          + (f"; queue: {', '.join(game.get('research_queue') or [])}" if game.get("research_queue") else ""))
         else:
             lines.append("research: nothing in progress")
-        avail = game.get("finite_available") or 0
-        if avail and (game.get("infinite_only") or not game.get("research")):
+        ready = int(game.get("finite_ready") or 0)
+        if ready and (game.get("infinite_only") or not game.get("research")):
+            names = ", ".join(game.get("finite_ready_names") or [])
             lines.append(f"! {'only infinite technologies are queued' if game.get('research') else 'nothing is researched'}"
-                         f" while {avail} finite ones have their prerequisites done (some may need science packs "
-                         f"not made yet): see list_technologies, start_research")
+                         f" while {ready} finite ones are researchable now (prerequisites done, every science pack "
+                         f"they need has been made by your force): {names}{', ...' if ready > 8 else ''}"
+                         f" — start_research (first=true to put one in front)")
         lines.append(f"technologies researched: {game.get('techs_done')}/{game.get('techs_total')}; "
                      f"rockets launched: {game.get('rockets_launched', 0)}; victory: {'YES' if game.get('victory') else 'not yet'}")
         if game.get("planets"):
@@ -542,8 +549,11 @@ class MultiServer:
                 extra = (f", last tool {sess.last_tool} {int(now - sess.last_used)}s ago, {sess.calls} calls"
                          if sess else "")
                 idle = int(c.get("idle_s") or 0)
-                stale = (f" — no call for {idle // 60} min; is its agent still running?"
-                         if idle >= STALE_CHARACTER_S else "")
+                # the agent's own silence: its last call through this bridge (the character itself may
+                # still be busy with a long job, which keeps the mod's idle_s low)
+                silent = int(now - sess.last_used) if sess else idle
+                stale = (f" — no call for {silent // 60} min; is its agent still running?"
+                         if silent >= STALE_CHARACTER_S else "")
                 lines.append(f"- {c.get('name')}: idle {idle}s{extra}{stale}")
         else:
             lines.append("agent characters (bound): none")
