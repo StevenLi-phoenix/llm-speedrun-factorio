@@ -22,7 +22,8 @@ local function d4(dir16) return math.floor((dir16 or 0) / 4) % 4 end
 function M.build(opts, x1, y1, x2, y2)
   local surface, force = opts.surface, opts.force
   local W, H = x2 - x1 + 1, y2 - y1 + 1
-  local g = { W = W, H = H, x0 = x1, y0 = y1, feed = {}, touch = {}, belt = {}, ug = {}, fluid_src = {} }
+  local g = { W = W, H = H, x0 = x1, y0 = y1, feed = {}, touch = {}, belt = {}, ug = {}, fluid_src = {},
+    fluid_owner = {} } -- fluid_owner[t] = { "pump at (93.5, 4.5)", ... }: whose connection points at tile t
 
   local function idx(x, y)
     x, y = math.floor(x) - x1, math.floor(y) - y1
@@ -88,6 +89,8 @@ function M.build(opts, x1, y1, x2, y2)
                 g.fluid_src[t] = g.fluid_src[t] or {}
                 local s = idx(c.position.x, c.position.y) or src
                 table.insert(g.fluid_src[t], s or -1)
+                g.fluid_owner[t] = g.fluid_owner[t] or {}
+                table.insert(g.fluid_owner[t], string.format("%s at (%.1f, %.1f)", e.name, e.position.x, e.position.y))
               end
             end
           end
@@ -144,6 +147,32 @@ function M.build(opts, x1, y1, x2, y2)
     end
     return false
   end
+  -- why tile i is not free, in words (nil when it is free): for errors about an endpoint
+  function g.why_blocked(i)
+    local x, y = (i % W) + x1, math.floor(i / W) + y1
+    if avoid[i] then return "it is inside one of your avoid areas" end
+    if not known(x, y) then return "it is unexplored (fog of war)" end
+    local tile_area = { { x + 0.05, y + 0.05 }, { x + 0.95, y + 0.95 } }
+    if surface.count_entities_filtered({ area = tile_area, type = "cliff", limit = 1 }) > 0 then return "a cliff is there" end
+    local fits = surface.can_place_entity({ name = opts.place_name, position = { x + 0.5, y + 0.5 }, direction = 0,
+      force = force, build_check_type = defines.build_check_type.blueprint_ghost, forced = true })
+    if not fits then
+      for _, e in ipairs(surface.find_entities_filtered({ area = tile_area })) do
+        if e.type ~= "tree" and e.type ~= "simple-entity" and e.type ~= "character" then
+          return e.name .. " is there"
+        end
+      end
+      local ok, tile = pcall(function() return surface.get_tile(x, y).name end)
+      return "the ground there (" .. (ok and tile or "?") .. ") takes no " .. opts.place_name
+    end
+    if not opts.clear_obstacles and surface.count_entities_filtered({ area = tile_area, type = { "tree", "simple-entity" },
+        limit = 1 }) > 0 then
+      return "trees or rocks are there (clear_obstacles=true mines them first)"
+    end
+    if g.belt and rawget(g.belt, i) then return "a belt is there" end
+    return nil
+  end
+
   g.blocked = setmetatable({}, { __index = function(t, i)
     local v = check(i)
     rawset(t, i, v)

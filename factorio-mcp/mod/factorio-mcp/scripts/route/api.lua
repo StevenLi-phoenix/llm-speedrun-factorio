@@ -139,12 +139,32 @@ function M.route(params, kind)
 
   local endpoint, endpoint_src = {}, {}
   local s_i = from.tile and g.idx(from.tile[1], from.tile[2])
-  -- a start on an occupied tile can't route at all ("0 expansions"): say why
-  if s_i and not from.belt and not from.continues and (g.blocked[s_i] or (g.belt and g.belt[s_i])) then
-    local tx, ty = from.tile[1] + 0.5, from.tile[2] + 0.5
-    local what = c.surface.find_entities_filtered({ position = { tx, ty }, radius = 0.5, limit = 1 })[1]
-    error(string.format("the start tile (%.1f, %.1f) is not free%s — start on a free tile next to it, or use a port "
-      .. "(drop/pickup/belt) of the entity there", tx, ty, what and (": " .. what.name .. " is there") or ""))
+  -- an endpoint the search can't use ends it at once ("0 expansions"): say why before searching
+  -- the endpoints' own fluid connections (port=fluid), which a pipe there may join
+  local own_src = {}
+  for _, e in ipairs({ from, to }) do
+    if e.src then local si = g.idx(e.src[1], e.src[2]); if si then own_src[si] = true end end
+  end
+  local function check_endpoint(i, tile, which)
+    local tx, ty = tile[1] + 0.5, tile[2] + 0.5
+    if g.blocked[i] or (g.belt and g.belt[i]) then
+      local why = g.why_blocked(i) or "it is blocked"
+      error(string.format("the %s tile (%.1f, %.1f) is not free: %s — %s on a free tile next to it, or use a port "
+        .. "(drop/pickup/belt/fluid) of the entity there", which, tx, ty, why, which))
+    end
+    if not is_belt and g.fluid_src[i] then
+      for _, s_ in ipairs(g.fluid_src[i]) do
+        if not own_src[s_] then
+          local owners = table.concat(g.fluid_owner[i] or { "an entity" }, ", ")
+          error(string.format("the %s tile (%.1f, %.1f) is where %s connects its fluid, so a pipe there would join "
+            .. "that fluid — to connect to it give that entity's position with port=fluid, otherwise %s one tile "
+            .. "further away", which, tx, ty, owners, which))
+        end
+      end
+    end
+  end
+  if s_i and not from.belt and not from.continues then
+    check_endpoint(s_i, from.tile, "start")
   end
   if not s_i then error("from is outside the routing area") end
   endpoint[s_i] = true
@@ -170,6 +190,7 @@ function M.route(params, kind)
   else
     local t_i = g.idx(to.tile[1], to.tile[2])
     if not t_i then error("to is outside the routing area") end
+    check_endpoint(t_i, to.tile, "end")
     goal_tiles[t_i] = true
     endpoint[t_i] = true
     if to.dirs and is_belt then goal_dirs = { [t_i] = { [to.dirs[1]] = true } } end
