@@ -131,7 +131,7 @@ local function ug(x, kind)
   return u
 end
 local e31, e30, e28, x27 = ug(31.5, "input"), ug(30.5, "input"), ug(28.5, "input"), ug(27.5, "output")
-e28.neighbours, x27.neighbours = x27, e28
+e28.underground_belt_neighbour, x27.underground_belt_neighbour = x27, e28 -- 2.1 API (neighbours is gone)
 local t31 = belts_mod.underground_note(e31)
 check(t31:find("NO exit", 1, true) and t31:find("entrance at (30.5, 45.5) is in between", 1, true),
   "underground: an entrance behind another entrance is reported unpaired, naming the one in between")
