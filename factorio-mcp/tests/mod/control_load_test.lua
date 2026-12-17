@@ -123,4 +123,30 @@ end
 -- the same source by tests/test_mod_doctrine.py — lupa has no io.popen, so
 -- the file walk lives on the Python side.
 
+-- set_settings (0.3.16): the harness changes this mod's own runtime settings
+if ok then
+  local set = require("scripts.rpc").handlers.set_settings
+  _G.settings = { global = {
+    ["factorio-mcp-archive-minutes"] = { value = 10 },
+    ["factorio-mcp-enforce-blueprint-provenance"] = { value = true },
+    ["factorio-mcp-rpc-log"] = { value = true },
+  } }
+  local r = set and set({ settings = {
+    ["factorio-mcp-archive-minutes"] = 0,
+    ["factorio-mcp-enforce-blueprint-provenance"] = false,
+    ["factorio-mcp-rpc-log"] = true, -- unchanged
+    ["other-mod-setting"] = 5, -- not ours
+    ["factorio-mcp-archive-minutes-typo"] = 1, -- no such setting
+  } })
+  check(r and #r.changed == 2 and r.changed[1] == "factorio-mcp-archive-minutes"
+    and r.changed[2] == "factorio-mcp-enforce-blueprint-provenance"
+    and settings.global["factorio-mcp-archive-minutes"].value == 0
+    and settings.global["factorio-mcp-enforce-blueprint-provenance"].value == false,
+    "set_settings: changes this mod's settings that differ")
+  check(r and #r.ignored == 2, "set_settings: other mods' and unknown names are ignored")
+  local r2 = set({ settings = { ["factorio-mcp-archive-minutes"] = "zero" } })
+  check(#r2.changed == 0 and #r2.ignored == 1 and settings.global["factorio-mcp-archive-minutes"].value == 0,
+    "set_settings: a value of the wrong type is ignored")
+end
+
 os.exit(failures == 0 and 0 or 1)

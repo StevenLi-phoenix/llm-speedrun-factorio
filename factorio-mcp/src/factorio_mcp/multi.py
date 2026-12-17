@@ -100,9 +100,9 @@ def load_config(path: str | os.PathLike[str]) -> tuple[MultiConfig, dict[str, An
                 log.warning("server %s: environment variable %s is empty", name, s["password_env"])
         elif s.get("password_file"):
             password = Path(s["password_file"]).expanduser().read_text().strip()
-        for key in s.get("mod_settings") or {}:
-            if not SETTING_RE.match(key):
-                raise ValueError(f"server {name}: bad mod setting name {key!r}")
+        for key, value in (s.get("mod_settings") or {}).items():
+            if not SETTING_RE.match(key) or not isinstance(value, (bool, int, float, str)):
+                raise ValueError(f"server {name}: bad mod setting {key!r}: {value!r}")
         servers[name] = ServerCfg(
             name=name, host=s.get("host", "127.0.0.1"), port=int(s.get("port", 27015)), password=password,
             label=str(s.get("label", "")), idle_pause_minutes=float(s.get("idle_pause_minutes", 0)),
@@ -124,26 +124,6 @@ def load_config(path: str | os.PathLike[str]) -> tuple[MultiConfig, dict[str, An
         poll_s=float(raw.get("poll_s", 30)),
     )
     return cfg, raw
-
-
-def lua_literal(v: Any) -> str:
-    """A Lua literal for a mod setting value (bool, number or string)."""
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    if isinstance(v, str):
-        return json.dumps(v)  # a JSON string is a valid Lua string literal for these values
-    raise ValueError(f"unsupported mod setting value {v!r}")
-
-
-def settings_command(settings: dict[str, Any]) -> str:
-    """One console command that sets runtime-global mod settings that differ
-    (unknown names are skipped) and prints what changed."""
-    pairs = ",".join(f'["{k}"]={lua_literal(v)}' for k, v in settings.items())
-    return ("/silent-command local want={" + pairs + "} local s=settings.global local changed={} "
-            "for k,v in pairs(want) do if s[k] and s[k].value~=v then s[k]={value=v} changed[#changed+1]=k end end "
-            "rcon.print(helpers.table_to_json({changed=changed}))")
 
 
 PAUSE_PROBE = ("/silent-command rcon.print(helpers.table_to_json({tick=game.tick,paused=game.tick_paused,"
@@ -606,13 +586,11 @@ class MultiServer:
         async with st.lock:
             if st.settings_applied:
                 return
-            out = await st.exec(settings_command(st.cfg.mod_settings))
-            try:
-                changed = json.loads(out).get("changed") or []
-            except ValueError:
-                raise ModError(f"applying mod settings on {st.cfg.name} failed: {out[:200]!r}")
+            # only the mod may change its own settings, so this goes through its set_settings RPC (mod 0.3.16+)
+            res = await Bridge(st.rcon, "team").call("set_settings", {"settings": st.cfg.mod_settings})
             st.settings_applied = True
-            log.info(json.dumps({"evt": "settings.applied", "server": st.cfg.name, "changed": changed}))
+            log.info(json.dumps({"evt": "settings.applied", "server": st.cfg.name,
+                                 "changed": res.get("changed") or [], "ignored": res.get("ignored") or []}))
 
     async def _resume_if_paused(self, st: _ServerState, why: str) -> None:
         if not st.paused_by_us:
@@ -639,7 +617,7 @@ class MultiServer:
         st.online = True
         try:
             await self._ensure_settings(st)
-        except (ModError, RconError) as e:
+        except (ModError, RconError, OSError) as e:
             log.warning(json.dumps({"evt": "settings.failed", "server": st.cfg.name, "error": str(e)[:200]}))
         paused, players = bool(probe.get("paused")), int(probe.get("players") or 0)
         if st.paused_by_us and not paused:

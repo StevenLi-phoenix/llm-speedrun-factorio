@@ -42,6 +42,26 @@ rpc.register("ping", function()
   }
 end)
 
+-- set_settings (harness, unscoped): change this mod's runtime-global settings.
+-- A console command may not (only the owning mod can), so a team harness that
+-- plays in a human's world turns the save archive off through here.
+-- params.settings = { ["factorio-mcp-..."] = value }; other names are ignored.
+rpc.register("set_settings", function(params)
+  local changed, ignored = {}, {}
+  for name, value in pairs(params.settings or {}) do
+    local current = type(name) == "string" and name:sub(1, 13) == "factorio-mcp-" and settings.global[name] or nil
+    if current == nil or type(value) ~= type(current.value) then
+      ignored[#ignored + 1] = tostring(name)
+    elseif current.value ~= value then
+      settings.global[name] = { value = value }
+      changed[#changed + 1] = name
+    end
+  end
+  table.sort(changed)
+  table.sort(ignored)
+  return { changed = changed, ignored = ignored }
+end)
+
 -- binding / body. heartbeat is a scoped no-op: every scoped call refreshes
 -- the session lease, and the MCP server calls this while idle.
 rpc.register("bind", companion.bind)

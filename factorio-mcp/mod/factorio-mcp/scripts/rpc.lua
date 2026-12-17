@@ -26,6 +26,7 @@ local UNSCOPED = {
   ping = true, echo = true, get_chunk = true, bind = true,
   register_blueprint = true, list_registered_blueprints = true, area_snapshot = true,
   post_chat = true, -- a line from the supervisor, no character
+  set_settings = true, -- the harness sets this mod's own runtime settings
 }
 
 -- "__factorio-mcp__/scripts/x.lua:12: message" -> "message"

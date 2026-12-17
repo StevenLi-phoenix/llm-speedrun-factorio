@@ -70,8 +70,8 @@ class FakeRcon:
         if "game.tick_paused = false" in cmd:
             self.probe["paused"] = False
             return ""
-        if "settings.global" in cmd:
-            return json.dumps({"changed": ["factorio-mcp-archive-minutes"]})
+        if '"set_settings"' in cmd:
+            return json.dumps({"ok": True, "data": {"changed": ["factorio-mcp-archive-minutes"], "ignored": []}})
         return "{}"
 
     def close(self):
@@ -212,9 +212,9 @@ async def test_mod_settings_are_applied_once_before_the_first_character(server):
     rcon = server.servers["mini"].rcon
     await call(server, "status", character="a")
     await call(server, "status", character="b")
-    sets = [c for c in rcon.commands if "settings.global" in c]
-    assert len(sets) == 1 and '["factorio-mcp-archive-minutes"]=0' in sets[0]
-    assert not [c for c in server.servers["host"].rcon.commands if "settings.global" in c]  # host has none
+    sets = [c for c in rcon.commands if '"set_settings"' in c]
+    assert len(sets) == 1 and 'factorio-mcp-archive-minutes\\":0' in sets[0]
+    assert not [c for c in server.servers["host"].rcon.commands if "set_settings" in c]  # host has none
 
 
 async def test_idle_game_is_paused_and_the_next_call_resumes_it(server):
@@ -279,14 +279,6 @@ async def test_team_status_offline_still_shows_the_board(server):
     assert not err and "OFFLINE" in text and "waiting for the owner" in text
 
 
-def test_settings_command_is_safe_lua():
-    cmd = M.settings_command({"a-b": 0, "c": False, "d": "x\"y"})
-    assert cmd.startswith("/silent-command ")
-    assert '["a-b"]=0' in cmd and '["c"]=false' in cmd and '["d"]="x\\"y"' in cmd
-    with pytest.raises(ValueError):
-        M.lua_literal([1])
-
-
 def test_load_config_reads_passwords_from_env_and_files(tmp_path, monkeypatch):
     pw = tmp_path / "pw"
     pw.write_text("secret2\n")
@@ -301,5 +293,8 @@ def test_load_config_reads_passwords_from_env_and_files(tmp_path, monkeypatch):
     assert cfg.default_server == "host" and cfg.max_wait_s == 60
     assert cfg.servers["mini"].password == "secret1" and cfg.servers["host"].password == "secret2"
     path.write_text(json.dumps({"servers": {"bad name": {}}}))
+    with pytest.raises(ValueError):
+        M.load_config(path)
+    path.write_text(json.dumps({"servers": {"a": {"mod_settings": {"factorio-mcp-x": [1]}}}}))
     with pytest.raises(ValueError):
         M.load_config(path)
