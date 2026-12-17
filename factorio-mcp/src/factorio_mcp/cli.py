@@ -10,6 +10,8 @@
                                        record a blueprint string as made during the run (STRING: text, @file or -)
   factorio-mcp blueprint-registry      list the registered blueprints (the provenance audit)
   factorio-mcp package-mod [--out D]   zip the mod as factorio-mcp_<version>.zip
+  factorio-mcp team --config F         team mode on stdio: one endpoint, every tool takes character + server
+  factorio-mcp hub --config F          team mode behind a relay hub (dials the hub's WebSocket, see hub.py)
 
 Connection settings come from flags or environment variables:
   FACTORIO_RCON_HOST, FACTORIO_RCON_PORT, FACTORIO_RCON_PASSWORD,
@@ -259,7 +261,7 @@ def package_mod(out: Path) -> Path:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="factorio-mcp", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", nargs="?", default="serve", choices=["serve", "doctor", "call", "tools", "retire", "package-mod", "snapshot",
-                                                                  "register-blueprint", "blueprint-registry"])
+                                                                  "register-blueprint", "blueprint-registry", "team", "hub"])
     p.add_argument("rest", nargs="*", help="for call: TOOL [JSON-ARGS] pairs")
     p.add_argument("--host")
     p.add_argument("--port", type=int)
@@ -269,11 +271,24 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out", default=str(ROOT / "dist"))
     p.add_argument("--source", help="register-blueprint: where the blueprint came from, e.g. compiled")
     p.add_argument("--note", help="register-blueprint: free-text audit note")
+    p.add_argument("--config", help="team / hub: the JSON config (servers, limits, hub section)")
     args = p.parse_args(argv)
     cfg = config_from(args)
     if args.command == "tools":
         cfg.eager_bind = False  # listing tools must never spawn a character
 
+    if args.command in ("team", "hub"):
+        if not args.config:
+            p.error(f"{args.command} needs --config")
+        from .multi import load_config, serve_stdio, setup_logging
+        team_cfg, raw = load_config(args.config)
+        setup_logging(raw.get("log_file"))
+        if args.command == "team":
+            asyncio.run(serve_stdio(team_cfg))
+        else:
+            from .hub import run_hub
+            asyncio.run(run_hub(team_cfg, raw))
+        return
     if args.command == "serve":
         from .server import run
         run(cfg)

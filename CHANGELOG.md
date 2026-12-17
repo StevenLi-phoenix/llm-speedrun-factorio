@@ -2,9 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased] - 2026-11-14
+## [Unreleased] - 2026-12-17
 
 ### Changed
+- Mod 0.3.15: the save archive runs only in worlds that have agent characters, so a human's own save with the mod enabled gets no `archive-*.zip`.
+- Mod 0.3.15: only the first rocket launch and launches made by an agent are announced in chat and the news footer; routine launches (Space Age supply rockets, humans) are counted, and `storage.rocket.launches` keeps the last 50.
 - Renamed the repository from `llm-play-factorio` to `llm-speedrun-factorio` (README title, game server name, `lpf` package description); the old name now belongs to a separate repository for casual play.
 - `factorio-agents.service` pulls up the whole stack: `Requires=factorio.service` (already there) plus `Wants=factorio-dashboard.service`, so `systemctl --user start factorio-agents` starts the game server, the dashboard and the agents; all three units stay disabled (no start at boot).
 - `MAX_TOKENS` env: `none` (or `max`) sends no `max_tokens`, so each reply may use the model's own maximum; a number caps it (default 6000 workers / 4000 coach). `factorio-agents.service` sets `none`: a design task had a 6000-token reply cut before its tool call (99 s of reasoning, nothing done).
@@ -18,6 +20,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - The per-turn log line now ends in `calls=N results=Mc` (tool calls in the turn, total result chars) so token cost per call chain can be measured from `state/logs`.
 
 ### Added
+- factorio-mcp team mode (`factorio-mcp team --config F` on stdio, `factorio-mcp hub --config F` behind a relay hub): one MCP endpoint for many agents; every game tool takes `character` and `server`, one game app per (server, character) is bound on first use and released after idle, plus `team_status`, `team_board` and `play_guide`.
+- Team mode applies per-server runtime mod settings once the game answers, and pauses an idle game (no agent call for `idle_pause_minutes`, no human connected) with `game.tick_paused`, resuming on the next call or when a human joins.
 - Live agent output on the dashboard: each agent appends every thought, message, tool call and result to `state/stream/<name>.jsonl` (`stream.py`), and the new `GET /stream` Server-Sent Events endpoint pushes the last 80 events, then each new one within ~0.4 s (`?agent=w1`, `?n=`); the page has an "Agent output (live)" card with per-agent tabs, a thinking toggle and follow-scroll.
 - `ghost_build` / `ghost_clear` tools (mod 0.3.14): an agent shows a design as blueprint ghosts (blue previews) on the ground it stands on, nothing built or crafted, each step checked and rejects listed; before this only space platforms had ghosts, so a design could only be shown by building it. Takes effect with the next `factorio.service` restart.
 - `scripts/pack_mod.py` builds the client-installable `<name>_<version>.zip` (top folder `<name>_<version>/`) from a mod folder, and the dashboard serves such zips at `/mods` and `/mods/<name>_<version>.zip` (strict file-name match, only regular files of `~/factorio-agent/downloads/mods`), so a human can install the same `factorio-mcp` version the server runs and join the game.

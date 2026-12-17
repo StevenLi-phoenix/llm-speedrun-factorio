@@ -113,9 +113,12 @@ rocket.note_launch(silo_b, { satellite = 1 })
 rocket.on_rocket_launched({ rocket_silo = silo_b, rocket = { valid = true } })
 check(storage.rocket.launches[2].payload.satellite == 1 and storage.run_result.tick == 1000,
   "launch: cargo from the job's snapshot when the pod is unreadable; the run result stays the first launch")
+local printed_before = #game.printed
 rocket.on_rocket_launched({ rocket_silo = silo({ unit = 13 }), player_index = 5, rocket = { valid = true } })
 check(storage.rocket.launches[3].player == "alice" and storage.rocket.launches[3].character == nil,
   "launch: a launch with no job names the player")
+check(#game.printed == printed_before and storage.rocket.count == 3,
+  "launch: a routine launch (no agent, not the first) is counted but not announced")
 -- a stale pending note (older than 3 minutes) is ignored
 rocket.note_launch(silo({ unit = 14 }), { x = 1 })
 _G.game.tick = 5000 + 60 * 200
@@ -199,6 +202,13 @@ job.tick(t)
 _G.game.tick = _G.game.tick + 60 * 91
 res = job.tick(t)
 check(res and res.status == "done" and res.detail:find("no launch event", 1, true), "job: ends with a note when the event never comes")
+
+-- a busy Space Age world: the list keeps the last 50, the count keeps going
+local before = storage.rocket.count
+for i = 1, 60 do rocket.on_rocket_launched({ rocket_silo = silo({ unit = 500 + i }), rocket = { valid = true } }) end
+check(#storage.rocket.launches == 50 and storage.rocket.count == before + 60
+  and storage.rocket.launches[50].launch_number == before + 60 and storage.run_result.launch_number == 1,
+  "launch: only the last 50 launches are kept; numbering and the run result survive")
 
 print(failures == 0 and "\nALL TESTS PASSED" or ("\n" .. failures .. " FAILURES"))
 os.exit(failures == 0 and 0 or 1)

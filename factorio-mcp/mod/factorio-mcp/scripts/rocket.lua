@@ -10,7 +10,10 @@
 --     the run's finish: tick, launching character, payload);
 --   * script-output/run-result.json, server side only (write_file for_player 0);
 --   * a server chat line, and a force-wide "rocket_launched" event, which
---     rides the news footer of every tool result.
+--     rides the news footer of every tool result — for the first launch and
+--     for launches an agent made; routine launches (Space Age supply rockets,
+--     humans) are only counted, so a busy world does not flood the chat.
+-- storage.rocket.launches keeps the last MAX_KEPT launches; .count all of them.
 local companion = require("scripts.companion")
 local events = require("scripts.events")
 local chat = require("scripts.chat")
@@ -20,6 +23,7 @@ local M = {}
 
 local PENDING_TICKS = 60 * 180 -- a launch call counts as the cause of a launch event this soon after
 local RESULT_FILE = "run-result.json"
+local MAX_KEPT = 50
 
 local function store()
   storage.rocket = storage.rocket or { launches = {}, pending = {} }
@@ -169,10 +173,13 @@ function M.on_rocket_launched(event)
     player = player,
     payload = payload,
     silo = pos and { x = pos.x, y = pos.y, surface = surface_name } or nil,
-    launch_number = #s.launches + 1,
+    launch_number = (s.count or #s.launches) + 1,
   }
+  s.count = rec.launch_number
   s.launches[#s.launches + 1] = rec
-  if #s.launches == 1 then storage.run_result = rec end
+  while #s.launches > MAX_KEPT do table.remove(s.launches, 1) end
+  if rec.launch_number == 1 then storage.run_result = rec end
+  if rec.launch_number > 1 and not character then return end
 
   local who = character or player or "someone"
   local text = string.format("ROCKET LAUNCHED at tick %d (%s) by %s, payload: %s.",

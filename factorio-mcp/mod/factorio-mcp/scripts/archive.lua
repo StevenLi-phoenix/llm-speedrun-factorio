@@ -44,6 +44,9 @@ function M.check()
     request(name)
     return
   end
+  -- only worlds with agent characters keep an archive: a human's own save
+  -- that merely has the mod enabled (a client, a hosted game) gets none
+  if next(storage.companions or {}) == nil then return end
   local minutes = M.minutes()
   if minutes <= 0 then return end
   if game.tick - a.last_tick < minutes * TICKS_PER_MINUTE then return end

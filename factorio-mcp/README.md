@@ -117,6 +117,53 @@ Other conventions:
 - The wire protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 - A comparison with the other Factorio MCPs is in [research/factorio-agent/11-comparison.md](../research/factorio-agent/11-comparison.md).
 
+## Team mode: many characters behind one endpoint
+
+`serve` binds one character per process. A client that shares one MCP connection between several agents (a chat app
+whose subagents all use one connector, or a relay hub) uses team mode instead: `factorio-mcp team --config FILE`
+(stdio) or `factorio-mcp hub --config FILE` (dials a relay hub's WebSocket, see `src/factorio_mcp/hub.py` for the wire
+protocol).
+
+- Every game tool takes two more arguments: `character` (required; each agent passes its own name on every call, and a
+  new name creates the character with the start kit) and `server` (one of the configured games).
+- One game app per (server, character) is created on first use and kept bound with heartbeats. It is released after
+  `idle_unbind_minutes` without calls; the body stays in the world. At most `max_characters` run at once.
+- `wait_s`, and the `timeout_s` of `job_wait` / `wait_for_events`, are capped at `max_wait_s`, because relays and chat
+  apps give up on long calls. The tool list shows the cap.
+- Team tools: `team_status` (tick, humans online, research, rockets, platforms, the victory flag, every agent character),
+  `team_board` (a shared plan file per game: read, append signed lines, or write with a version check) and
+  `play_guide` (how a team plays through this endpoint; it is also the server's MCP instructions).
+- Per game server:
+  - `mod_settings` are applied once the game answers (e.g. `factorio-mcp-archive-minutes: 0` for a human's own world).
+  - With `idle_pause_minutes`, the game is paused (`game.tick_paused`) once no agent has called for that long and no
+    human is connected. The next agent call resumes it, and so does a human joining (within `poll_s`). A pause someone
+    else made is left alone.
+  - The game server must run with `auto_pause` off. Otherwise nothing moves while no human is online.
+- Logs: one JSON line per tool call (`tool`, `character`, `server`, `ok`, `ms`), session open/close, pause/resume, and
+  server online/offline, to stderr and `log_file`.
+
+```json
+{
+  "machine": "game-box",
+  "log_file": "~/factorio-team/bridge.log",
+  "state_dir": "~/factorio-team/state",
+  "hub": {"url": "wss://hub.example/mcp/factorio/ws", "token_file": "~/factorio-team/token.txt",
+          "token_header": "x-factorio-token"},
+  "default_server": "main",
+  "max_characters": 8, "idle_unbind_minutes": 30, "max_wait_s": 90,
+  "servers": {
+    "main": {"host": "127.0.0.1", "port": 27015, "password_env": "FACTORIO_RCON_PASSWORD", "label": "dedicated server",
+             "idle_pause_minutes": 15,
+             "mod_settings": {"factorio-mcp-archive-minutes": 0, "factorio-mcp-enforce-blueprint-provenance": false}},
+    "laptop": {"host": "100.64.0.2", "port": 27015, "password_file": "~/factorio-team/laptop-rcon.txt",
+               "label": "a game hosted from a desktop client (config.ini local-rcon-socket / local-rcon-password)"}
+  }
+}
+```
+
+A game hosted from the desktop client's menu answers RCON on `local-rcon-socket` with `local-rcon-password` from its
+`config.ini`; bind the socket to an address the team host can reach.
+
 ## Blueprint provenance
 
 For runs where no blueprint may exist from before the run. `import_blueprint` and `build_blueprint` (given a string) refuse any export string the run did not make. A string passes when its layout is in a per-save registry, which is filled by:

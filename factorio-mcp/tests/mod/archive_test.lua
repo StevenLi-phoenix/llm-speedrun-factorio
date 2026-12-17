@@ -17,6 +17,13 @@ require("scripts.state").init()
 local archive = require("scripts.archive")
 
 check(archive.minutes() == 10, "default interval is 10 minutes")
+
+game.tick = 36000
+archive.check()
+check(#saved == 0, "no archive in a world without agent characters (a human's own save with the mod enabled)")
+storage.companions = { w1 = {} }
+storage.archive = { last_tick = 0, count = 0 }
+game.tick = 0
 check(archive.save_name(36000) == "archive-000036000", "name is archive-<tick padded to 9 digits>")
 
 game.tick = 600
