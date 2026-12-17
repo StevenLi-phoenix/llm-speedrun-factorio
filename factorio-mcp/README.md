@@ -135,6 +135,7 @@ protocol).
   `play_guide` (how a team plays through this endpoint; it is also the server's MCP instructions).
 - Per game server:
   - `mod_settings` are applied once the game answers (e.g. `factorio-mcp-archive-minutes: 0` for a human's own world).
+  - `rules` is the owner's house rules for that world (e.g. "tear down and rebuild the old factory freely; keep it modular"); `play_guide` and `team_status` show it, and it overrides the default "humans' buildings are theirs" rule.
   - With `idle_pause_minutes`, the game is paused (`game.tick_paused`) once no agent has called for that long and no
     human is connected. The next agent call resumes it, and so does a human joining (within `poll_s`). A pause someone
     else made is left alone.
@@ -154,6 +155,7 @@ protocol).
   "servers": {
     "main": {"host": "127.0.0.1", "port": 27015, "password_env": "FACTORIO_RCON_PASSWORD", "label": "dedicated server",
              "idle_pause_minutes": 15,
+             "rules": "Use, tear down and rebuild the existing factory freely; keep new builds tidy and modular.",
              "mod_settings": {"factorio-mcp-archive-minutes": 0, "factorio-mcp-enforce-blueprint-provenance": false}},
     "laptop": {"host": "100.64.0.2", "port": 27015, "password_file": "~/factorio-team/laptop-rcon.txt",
                "label": "a game hosted from a desktop client (config.ini local-rcon-socket / local-rcon-password)"}

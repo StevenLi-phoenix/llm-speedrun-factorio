@@ -277,6 +277,10 @@ async def test_team_status_offline_still_shows_the_board(server):
     await call(server, "team_board", server="host", action="append", text="waiting for the owner to host")
     text, err = await call(server, "team_status", server="host")
     assert not err and "OFFLINE" in text and "waiting for the owner" in text
+    assert "owner's rules" not in text
+    server.servers["host"].cfg.rules = "Tear down and rebuild freely."
+    text, err = await call(server, "team_status", server="host")
+    assert "owner's rules: Tear down and rebuild freely." in text
 
 
 def test_load_config_reads_passwords_from_env_and_files(tmp_path, monkeypatch):
@@ -298,3 +302,18 @@ def test_load_config_reads_passwords_from_env_and_files(tmp_path, monkeypatch):
     path.write_text(json.dumps({"servers": {"a": {"mod_settings": {"factorio-mcp-x": [1]}}}}))
     with pytest.raises(ValueError):
         M.load_config(path)
+
+
+def test_owner_rules_reach_guide_and_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("PW", "x")
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps({"servers": {
+        "mini": {"password_env": "PW", "rules": "Rebuild freely; keep it modular."},
+        "other": {"password_env": "PW"}}}))
+    cfg, _ = M.load_config(path)
+    assert cfg.servers["mini"].rules == "Rebuild freely; keep it modular."
+    guide = M.guide_text(cfg)
+    assert "## The owner's rules" in guide and '- "mini": Rebuild freely; keep it modular.' in guide
+    assert '"other":' not in guide.split("## The owner's rules")[1].split("##")[0]
+    cfg.servers["mini"].rules = ""
+    assert "## The owner's rules" not in M.guide_text(cfg)

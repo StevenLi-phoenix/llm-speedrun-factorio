@@ -69,6 +69,9 @@ class ServerCfg:
     # is paused; 0 = never pause
     idle_pause_minutes: float = 0
     mod_settings: dict[str, Any] = field(default_factory=dict)
+    # the owner's house rules for this world, shown in play_guide and team_status;
+    # they override the default "humans' buildings are theirs" rule
+    rules: str = ""
 
 
 @dataclass
@@ -106,7 +109,7 @@ def load_config(path: str | os.PathLike[str]) -> tuple[MultiConfig, dict[str, An
         servers[name] = ServerCfg(
             name=name, host=s.get("host", "127.0.0.1"), port=int(s.get("port", 27015)), password=password,
             label=str(s.get("label", "")), idle_pause_minutes=float(s.get("idle_pause_minutes", 0)),
-            mod_settings=dict(s.get("mod_settings") or {}),
+            mod_settings=dict(s.get("mod_settings") or {}), rules=str(s.get("rules", "")).strip(),
         )
     if not servers:
         raise ValueError("config needs at least one entry in servers")
@@ -173,9 +176,9 @@ waits for you.
 - Talk with `say(text)` (everyone) or `say(text, to="<character>")` (one teammate). Chat from teammates and humans
   arrives at the end of every tool result. Append progress, claims ("astra-iron: iron smelting at (40,-20)") and needs
   to `team_board` with action "append" so the lead and later sessions see them.
-- Humans may play in the same world. Their buildings are theirs: build next to them, take only what the board allows,
-  never deconstruct what your team did not build, and answer their chat.
-
+- Humans may play in the same world. Unless the owner's rules below say otherwise, their buildings are theirs: build
+  next to them, take only what the board allows, never deconstruct what your team did not build. Answer their chat.
+{owner_rules}
 ## Rules of the world
 {world}
 
@@ -195,8 +198,10 @@ edge. `team_status` shows research, rockets launched, platforms and the victory 
 def guide_text(cfg: MultiConfig) -> str:
     servers = "; ".join(f'"{s.name}"' + (f" = {s.label}" if s.label else "") for s in cfg.servers.values())
     world = INSTRUCTIONS.split("\n", 2)[2].format(character="<your character>", wait=0).rstrip()
+    rules = [s for s in cfg.servers.values() if s.rules]
+    owner_rules = ("\n## The owner's rules\n" + "\n".join(f'- "{s.name}": {s.rules}' for s in rules) + "\n") if rules else ""
     return GUIDE.format(servers=servers, default=cfg.default_server, world=world, max_wait=cfg.max_wait_s,
-                        max_chars=cfg.max_characters, idle=cfg.idle_unbind_minutes)
+                        max_chars=cfg.max_characters, idle=cfg.idle_unbind_minutes, owner_rules=owner_rules)
 
 
 @dataclass
@@ -474,6 +479,8 @@ class MultiServer:
     async def _team_status(self, server: str) -> str:
         st = self.servers[server]
         lines = [f"server {server}" + (f" ({st.cfg.label})" if st.cfg.label else "")]
+        if st.cfg.rules:
+            lines.append(f"owner's rules: {st.cfg.rules}")
         try:
             game = json.loads(await st.exec(STATUS_LUA) or "{}")
             ping = await Bridge(st.rcon, "team").call("ping")
