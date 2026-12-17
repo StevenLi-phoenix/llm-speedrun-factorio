@@ -226,10 +226,13 @@ function M.trace(params)
     for _, side in ipairs({ "left", "right" }) do
       local l = lines[side]
       if l then
-        local entry
-        for _, r in ipairs(runs[side]) do
-          if same_line(r.line, l) then entry = r break end
-        end
+        -- A line spanning several tiles meets the walk on consecutive tiles
+        -- (the walk is in travel order), so only the previous run can be the
+        -- same line: one compare per tile. Comparing against every run was
+        -- O(n^2) — in 2.1 each belt tile is its own line, and an 800-tile
+        -- trace made 640k line_equals calls and froze the server for ~25 s.
+        local last = runs[side][#runs[side]]
+        local entry = (last and same_line(last.line, l)) and last or nil
         if not entry then
           local len
           pcall(function() len = l.line_length end)
