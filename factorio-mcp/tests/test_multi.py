@@ -379,3 +379,19 @@ async def test_team_status_flags_infinite_only_research_and_stale_characters(ser
     Live.status = {**Live.status, "infinite_only": False}
     text, _ = await call(server, "team_status")
     assert "only infinite" not in text
+
+
+async def test_every_tool_is_annotated_for_clients_that_gate_writes(server):
+    tools = {t["name"]: t for t in await server.list_tools()}
+    for name, t in tools.items():
+        a = t.get("annotations")
+        assert a and set(a) >= {"readOnlyHint", "destructiveHint", "openWorldHint"}, name
+        assert a["openWorldHint"] is False, name
+        assert not (a["readOnlyHint"] and a["destructiveHint"]), name
+    assert tools["team_status"]["annotations"]["readOnlyHint"] is True
+    assert tools["scan_area"]["annotations"]["readOnlyHint"] is True
+    assert tools["insert_items"]["annotations"] == {"readOnlyHint": False, "destructiveHint": False,
+                                                    "idempotentHint": False, "openWorldHint": False}
+    assert tools["deconstruct"]["annotations"]["destructiveHint"] is True
+    from factorio_mcp.tools import READ_ONLY_TOOLS, DESTRUCTIVE_TOOLS
+    assert READ_ONLY_TOOLS | DESTRUCTIVE_TOOLS <= set(tools), "annotation sets name only real tools"

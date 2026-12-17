@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from . import checks
@@ -169,6 +170,30 @@ NO_INBOX = {"read_chat", "wait_for_events", "status"}
 # task type" — the pick_up skew: a 0.2.18-aware client advertised it against
 # the still-live 0.2.17 mod. Checked against Game.mod_version (set at bind,
 # or probed characterless when tools are listed before a bind).
+# MCP tool annotations (ChatGPT treats a tool without readOnlyHint as a write
+# action and every unannotated tool gets the spec's worst-case defaults:
+# destructive, open world). Every tool only touches the owner's game server,
+# so openWorldHint is false throughout.
+# Reads: they change nothing in the world (a queued wait/measure job only
+# occupies the caller's own job queue).
+READ_ONLY_TOOLS = frozenset({
+    "status", "look_around", "check_inventory", "inspect_entity", "scan_area", "map_overview",
+    "describe_prototype", "map_warnings", "alerts", "battle_report", "analyze_factory", "can_place",
+    "find_buildable_area", "production_stats", "list_trains", "list_blueprints", "read_blueprint",
+    "read_chat", "get_events", "wait_for_events", "list_technologies", "platforms", "trace_belt",
+    "measure_belt", "wait_until", "job_status", "job_wait",
+})
+# Hard to undo: removes a whole area or platform, consumes a rocket, or
+# replaces the character's body.
+DESTRUCTIVE_TOOLS = frozenset({"deconstruct", "platform_deconstruct", "launch_rocket", "respawn"})
+
+
+def tool_annotations(name: str) -> ToolAnnotations:
+    ro = name in READ_ONLY_TOOLS
+    return ToolAnnotations(read_only_hint=ro, destructive_hint=(not ro and name in DESTRUCTIVE_TOOLS),
+                           idempotent_hint=ro, open_world_hint=False)
+
+
 TOOL_MIN_MOD: dict[str, tuple[int, ...]] = {
     "pick_up": (0, 2, 18),  # introduced in mod 0.2.18
     "list_technologies": (0, 2, 21),  # introduced in mod 0.2.21
@@ -283,7 +308,7 @@ def register(app: MCPServer, game: Game) -> None:
             wrapped = with_alerts(wrapped)  # every tool surfaces ALERTS, inbox or not
             if game.cfg.inbox and fn.__name__ not in NO_INBOX:
                 wrapped = with_inbox(wrapped)
-            app.tool(name=fn.__name__, description=description)(wrapped)
+            app.tool(name=fn.__name__, description=description, annotations=tool_annotations(fn.__name__))(wrapped)
             return fn
 
         return deco

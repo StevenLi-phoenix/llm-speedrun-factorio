@@ -52,6 +52,7 @@ DEFAULT_PROTOCOL = "2025-06-18"
 CHARACTER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$")
 SETTING_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 BOARD_MAX_CHARS = 16_000
+READ_ONLY_ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 # a bound character with no call for this long is flagged in team_status (its agent may have stopped)
 STALE_CHARACTER_S = 15 * 60
 # a line team_board append wrote: "- [2026-12-17 08:23Z nyx-mall] ..."
@@ -356,6 +357,7 @@ class MultiServer:
                                "and where they are, the victory flag, and every agent character with its idle time "
                                "and last tool. Also the first lines of the team board.",
                 "inputSchema": {"type": "object", "properties": {"server": server_prop}, "additionalProperties": False},
+                "annotations": READ_ONLY_ANNOTATIONS,
             },
             {
                 "name": "team_board",
@@ -374,12 +376,15 @@ class MultiServer:
                     "character": {"type": "string", "pattern": CHARACTER_RE.pattern,
                                   "description": "who writes (signs appended lines)"},
                 }},
+                "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+                                "openWorldHint": False},
             },
             {
                 "name": "play_guide",
                 "description": "How to play as a team through this endpoint: arguments, roles, coordination, the rules "
                                "of the world and the goal. Read it before the first game call.",
                 "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+                "annotations": READ_ONLY_ANNOTATIONS,
             },
         ]
 

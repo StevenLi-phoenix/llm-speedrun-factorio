@@ -88,7 +88,7 @@ class FakeApp:
     def __init__(self):
         self.registry = {}
 
-    def tool(self, name=None, description=None):
+    def tool(self, name=None, description=None, annotations=None):
         def deco(fn):
             self.registry[name] = fn
             return fn
