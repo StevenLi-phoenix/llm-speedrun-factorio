@@ -22,6 +22,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - factorio-mcp team mode (`factorio-mcp team --config F` on stdio, `factorio-mcp hub --config F` behind a relay hub): one MCP endpoint for many agents; every game tool takes `character` and `server`, one game app per (server, character) is bound on first use and released after idle, plus `team_status`, `team_board` and `play_guide`.
 - Mod 0.3.16: `set_settings` harness RPC (unscoped) changes the mod's own runtime-global settings (`factorio-mcp-*` only, matching types); a console command is refused ("only the owning player or the mod that made the setting"), so team mode applies its per-server `mod_settings` through it.
+- Team mode logs the error text and arguments of every failed tool call.
 - Team mode: per-server `rules` (the owner's house rules) shown in `play_guide` and `team_status`, overriding the default "humans' buildings are theirs" rule.
 - Team mode applies per-server runtime mod settings once the game answers, and pauses an idle game (no agent call for `idle_pause_minutes`, no human connected) with `game.tick_paused`, resuming on the next call or when a human joins.
 - Live agent output on the dashboard: each agent appends every thought, message, tool call and result to `state/stream/<name>.jsonl` (`stream.py`), and the new `GET /stream` Server-Sent Events endpoint pushes the last 80 events, then each new one within ~0.4 s (`?agent=w1`, `?n=`); the page has an "Agent output (live)" card with per-agent tabs, a thinking toggle and follow-scroll.

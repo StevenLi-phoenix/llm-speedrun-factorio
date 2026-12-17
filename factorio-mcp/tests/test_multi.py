@@ -317,3 +317,13 @@ def test_owner_rules_reach_guide_and_status(tmp_path, monkeypatch):
     assert '"other":' not in guide.split("## The owner's rules")[1].split("##")[0]
     cfg.servers["mini"].rules = ""
     assert "## The owner's rules" not in M.guide_text(cfg)
+
+
+async def test_failed_tool_log_carries_error_and_args(server, caplog):
+    import logging
+    with caplog.at_level(logging.INFO, logger="factorio_mcp.multi"):
+        text, err = await call(server, "status", character="bad name!")
+    assert err
+    entries = [json.loads(r.getMessage()) for r in caplog.records if '"evt": "tool"' in r.getMessage()]
+    assert entries and entries[-1]["ok"] is False and "character is required" in entries[-1]["error"]
+    assert entries[-1]["args"] == "{}"

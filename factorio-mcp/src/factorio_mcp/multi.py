@@ -403,8 +403,12 @@ class MultiServer:
         except Exception as e:  # noqa: BLE001
             log.exception("tool %s failed", name)
             ok, text = False, f"{type(e).__name__}: {e}"
-        log.info(json.dumps({"evt": "tool", "tool": name, "character": character, "server": server, "ok": ok,
-                             "ms": int((time.monotonic() - started) * 1000), "chars": len(text)}))
+        entry = {"evt": "tool", "tool": name, "character": character, "server": server, "ok": ok,
+                 "ms": int((time.monotonic() - started) * 1000), "chars": len(text)}
+        if not ok:  # what failed and with which arguments, for whoever fixes it later
+            entry["error"] = text[:600]
+            entry["args"] = json.dumps(args, default=str)[:400]
+        log.info(json.dumps(entry))
         result: dict[str, Any] = {"content": [{"type": "text", "text": text}]}
         if not ok:
             result["isError"] = True
