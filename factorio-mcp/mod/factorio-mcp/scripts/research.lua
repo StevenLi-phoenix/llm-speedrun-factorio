@@ -5,15 +5,17 @@
 --   only by name-probe or by start_research's error text, so the
 --   unlocked-but-unresearched set was invisible and leverage techs sat
 --   undeveloped while the queue ran the critical path.
--- cancel_research: remove a QUEUED, not-yet-started technology from the
---   queue. The head — the research in progress — is refused once it has
---   progress (under 1% it is allowed: a head waiting for a pack nobody
---   makes would otherwise block the whole queue).
+-- cancel_research: remove a technology from the queue. A tech queued more
+--   than once (levels of an infinite tech) loses its LAST copy, so the level
+--   in progress keeps running; all=true removes every copy. Removing the
+--   research in progress is allowed: the engine keeps its progress in
+--   saved_progress and resumes from there when it is queued again (verified
+--   live on 2.1.25 — 15.4% before, 15.4% after switching away and back).
+-- start_research{first=true}: put the tech at the front so it starts now; the
+--   previous head's progress is kept the same way.
 local companion = require("scripts.companion")
 
 local M = {}
-
-local STUCK_HEAD_PROGRESS = 0.01 -- a head below this fraction may be cancelled
 
 local function force_of_caller()
   local c = companion.get()
@@ -29,6 +31,101 @@ local function label_of(name)
   return (s:gsub("^%l", string.upper))
 end
 
+local function queue_of(force)
+  local q = {}
+  pcall(function()
+    for _, t in ipairs(force.research_queue or {}) do q[#q + 1] = t end
+  end)
+  return q
+end
+
+local function names_of(q)
+  local out = {}
+  for _, t in ipairs(q) do out[#out + 1] = t.name end
+  return out
+end
+
+local function current_of(force)
+  local ok, cr = pcall(function() return force.current_research end)
+  return ok and cr or nil
+end
+
+local function progress_of(force)
+  local ok, p = pcall(function() return force.research_progress or 0 end)
+  return ok and p or 0
+end
+
+-- Write a new queue and report what the engine actually kept. `head_before`
+-- staying the head must keep its progress: a rewrite that resets it gets the
+-- old value put back (no tick passes inside one RPC).
+local function write_queue(force, new_queue)
+  local head_before = current_of(force)
+  local head_name = head_before and head_before.name
+  local progress_before = progress_of(force)
+  local wrote, werr = pcall(function() force.research_queue = new_queue end)
+  if not wrote then
+    error("the engine refused the queue rewrite: " .. tostring(werr))
+  end
+  local after = names_of(queue_of(force))
+  local want, have = {}, {}
+  for _, t in ipairs(new_queue) do want[t.name] = (want[t.name] or 0) + 1 end
+  for _, n in ipairs(after) do have[n] = (have[n] or 0) + 1 end
+  local dropped = {}
+  for _, t in ipairs(new_queue) do
+    if (have[t.name] or 0) < want[t.name] then
+      dropped[#dropped + 1] = t.name
+      have[t.name] = (have[t.name] or 0) + 1
+    end
+  end
+  local restored = false
+  local head_now = current_of(force)
+  if head_name and head_now and head_now.name == head_name and progress_of(force) < progress_before then
+    restored = pcall(function() force.research_progress = progress_before end)
+  end
+  return after, dropped, restored, head_name, progress_before
+end
+
+local function missing_prereqs(tech)
+  local missing = {}
+  for prereq_name, prereq in pairs(tech.prerequisites) do
+    if not prereq.researched then
+      local is_trigger = prereq.prototype.research_trigger ~= nil
+      missing[#missing + 1] = prereq_name
+        .. (is_trigger and " (unlocks via an in-game action, not lab research)" or "")
+    end
+  end
+  return missing
+end
+
+local function put_first(force, tech)
+  local name = tech.name
+  local q = queue_of(force)
+  local cur = current_of(force)
+  if cur and cur.name == name and q[1] and q[1].name == name then
+    return { queued = true, technology = name, first = true, queue = names_of(q), note = "already in progress" }
+  end
+  if tech.researched then error("already researched: " .. name) end
+  local missing = missing_prereqs(tech)
+  if #missing > 0 then
+    error("can't start " .. name .. " yet — missing prerequisites: " .. table.concat(missing, ", "))
+  end
+  local new_queue, moved = { tech }, false
+  for _, t in ipairs(q) do
+    if t.name == name and not moved then moved = true else new_queue[#new_queue + 1] = t end
+  end
+  local after, dropped, _, head_name, progress_before = write_queue(force, new_queue)
+  if after[1] ~= name then
+    error("the engine did not put " .. name .. " first; queue now: " .. table.concat(after, ", "))
+  end
+  local out = { queued = true, technology = name, first = true, queue = after }
+  if #dropped > 0 then out.dropped = dropped end
+  if head_name and head_name ~= name then
+    out.paused = head_name
+    out.paused_progress = math.floor(progress_before * 100 + 0.5)
+  end
+  return out
+end
+
 function M.start_research(params)
   local name = params.technology
   if type(name) ~= "string" or name == "" then
@@ -41,6 +138,9 @@ function M.start_research(params)
   if not ok or not tech then
     error("unknown technology: " .. name)
   end
+  if params.first then
+    return put_first(force, tech)
+  end
   if tech.researched then
     error("already researched: " .. name)
   end
@@ -52,18 +152,14 @@ function M.start_research(params)
   if not force.add_research(name) then
     -- Most common cause: an unresearched trigger-tech prerequisite (2.0 early
     -- techs unlock by doing things in the world, not in a lab).
-    local missing = {}
-    for prereq_name, prereq in pairs(tech.prerequisites) do
-      if not prereq.researched then
-        local is_trigger = prereq.prototype.research_trigger ~= nil
-        missing[#missing + 1] = prereq_name
-          .. (is_trigger and " (unlocks via an in-game action, not lab research)" or "")
-      end
-    end
+    local missing = missing_prereqs(tech)
     if #missing > 0 then
       error("can't queue " .. name .. " yet — missing prerequisites: " .. table.concat(missing, ", "))
     end
-    error("could not queue " .. name .. " — the game refused it")
+    local n = #queue_of(force)
+    error("could not queue " .. name .. " — the game refused it"
+      .. (n > 0 and (" (the queue holds " .. n .. " entries and may be full: cancel_research one,"
+        .. " or start_research with first=true to put it in front)") or ""))
   end
 
   return { queued = true, technology = name }
@@ -196,82 +292,43 @@ function M.cancel_research(params)
     error("unknown technology: " .. name)
   end
 
-  -- the research in progress is refused outright, wherever it sits in the
-  -- queue (normally [1]): removing it would discard its progress
-  local current_name = safe(function()
-    local cr = force.current_research
-    return cr and cr.name
-  end, nil)
-  -- a head still at ~0% has nothing to discard: it is stuck (e.g. it needs a science pack nobody
-  -- makes) and would block every tech queued behind it
-  local head_progress = safe(function() return force.research_progress or 0 end, 0)
-  if current_name == name and head_progress > STUCK_HEAD_PROGRESS then
-    error(name .. " is the research in progress — cancelling it would discard its progress; "
-      .. "this removes queued, not-yet-started techs (or a head still under 1%) only")
-  end
-
-  local queue = {}
-  safe(function()
-    for _, t in ipairs(force.research_queue or {}) do queue[#queue + 1] = t end
-  end)
-
-  local idx
+  local queue = queue_of(force)
+  local hits = {}
   for i, t in ipairs(queue) do
-    if t.name == name then idx = i break end
+    if t.name == name then hits[#hits + 1] = i end
   end
-  if not idx then
+  if #hits == 0 then
     if tech.researched then
       error("already researched: " .. name)
     end
     error(name .. " is not in the research queue")
   end
 
-  local head_before = queue[1] and queue[1].name
-  local progress_before = head_progress -- no tick passes inside one RPC
+  -- one copy: the last (a level not started yet when an infinite tech is
+  -- queued several times); all=true: every copy
+  local remove = {}
+  if params.all then
+    for _, i in ipairs(hits) do remove[i] = true end
+  else
+    remove[hits[#hits]] = true
+  end
+  local cur = current_of(force)
+  local head_removed = remove[1] and cur ~= nil and cur.name == name
 
-  -- the API has no remove-one: write the whole queue back minus this tech.
-  -- The head stays the head, so the research in progress keeps running.
   local new_queue = {}
   for i, t in ipairs(queue) do
-    if i ~= idx then new_queue[#new_queue + 1] = t end
+    if not remove[i] then new_queue[#new_queue + 1] = t end
   end
-  local wrote, werr = pcall(function() force.research_queue = new_queue end)
-  if not wrote then
-    error("the engine refused the queue rewrite: " .. tostring(werr))
-  end
+  local after, dropped, restored, _, progress_before = write_queue(force, new_queue)
 
-  -- what the queue actually is now (the engine may drop entries it won't take)
-  local after = {}
-  safe(function()
-    for _, t in ipairs(force.research_queue or {}) do after[#after + 1] = t.name end
-  end)
-  local in_after = {}
-  for _, n in ipairs(after) do in_after[n] = true end
-  local dropped = {}
-  for _, t in ipairs(new_queue) do
-    if not in_after[t.name] then dropped[#dropped + 1] = t.name end
-  end
-
-  -- guard the head's progress against a rewrite that resets it: no tick
-  -- passes inside one RPC, so a regressed progress is the rewrite's doing
-  local head_now = safe(function()
-    local cr = force.current_research
-    return cr and cr.name
-  end, nil)
-  local restored = false
-  if head_before and head_now == head_before then
-    local progress_now = safe(function() return force.research_progress or 0 end, 0)
-    if progress_now < progress_before then
-      restored = safe(function()
-        force.research_progress = progress_before
-        return true
-      end, false)
-    end
-  end
-
-  local out = { removed = name, queue = after }
+  local removed_count = 0
+  for _ in pairs(remove) do removed_count = removed_count + 1 end
+  local out = { removed = name, count = removed_count, queue = after }
   if #dropped > 0 then out.dropped = dropped end
   if restored then out.note = "research progress restored after the queue rewrite" end
+  if head_removed then
+    out.kept_progress = math.floor(progress_before * 100 + 0.5)
+  end
   return out
 end
 

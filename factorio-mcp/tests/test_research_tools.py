@@ -147,6 +147,36 @@ async def test_cancel_research_reports_dropped_and_note():
     assert "(research progress restored after the queue rewrite)" in out
 
 
+async def test_cancel_research_in_progress_reports_kept_progress_and_count():
+    rcon = FakeRcon(env(data={"removed": "steel-plate-productivity", "count": 5, "queue": ["productivity-module-2"],
+                              "kept_progress": 15}))
+    out = await registered(Bridge(rcon, "agent"), inbox=False).registry["cancel_research"](
+        "steel-plate-productivity", all=True)
+    assert out.startswith("Removed steel-plate-productivity x5 from the research queue. Queue now: productivity-module-2.")
+    assert "Its progress (15%) is kept and resumes if it is queued again." in out
+    assert '\\"all\\":true' in rcon.commands[0]
+
+
+async def test_start_research_first_renders_paused_head():
+    rcon = FakeRcon(env(data={"queued": True, "technology": "productivity-module-2", "first": True,
+                              "queue": ["productivity-module-2", "steel-plate-productivity"],
+                              "paused": "steel-plate-productivity", "paused_progress": 15,
+                              "dropped": ["efficiency-module-2"]}))
+    out = await registered(Bridge(rcon, "agent"), inbox=False).registry["start_research"](
+        "productivity-module-2", first=True)
+    assert out.startswith("Research started now: productivity-module-2.")
+    assert "Paused steel-plate-productivity at 15% (kept; it resumes from there)." in out
+    assert "dropped efficiency-module-2" in out
+    assert '\\"first\\":true' in rcon.commands[0]
+
+
+async def test_start_research_default_is_unchanged():
+    rcon = FakeRcon(env(data={"queued": True, "technology": "logistics"}))
+    out = await registered(Bridge(rcon, "agent"), inbox=False).registry["start_research"]("logistics")
+    assert out == "Research queued: logistics."
+    assert 'first' not in rcon.commands[0]
+
+
 def test_gating_holds_back_0_2_21_tools():
     names = ["pick_up", "list_technologies", "cancel_research", "walk_to"]
     assert T.gated_tools(names, (0, 2, 20)) == ["cancel_research", "list_technologies"]

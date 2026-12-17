@@ -1,7 +1,8 @@
 -- Offline tests for the tech-tree tools (research.lua, 0.2.21):
 -- list_technologies (statuses, queue snapshot, bills, filters, search) and
--- cancel_research (remove a queued-not-started tech; the in-progress one is
--- refused; queue rewrite keeps the head and its progress). The fleet had no
+-- cancel_research (remove a queued tech or the one in progress — the engine
+-- keeps its progress; levels of an infinite tech go last-first), and
+-- start_research first=true (front of the queue). The fleet had no
 -- view of the unlocked-but-unresearched set before — names were discovered
 -- only by probe or by start_research's error text.
 local here = (arg and arg[0] or "."):match("^(.*)/[^/]+$") or "."
@@ -140,22 +141,76 @@ do -- removes a queued tech, keeps the head
   check(r.note == nil, "no progress note when progress is untouched")
 end
 
-do -- the research in progress is refused
-  local e = err_of(function() research.cancel_research({ technology = "logistics-2" }) end)
-  check(e and e:find("research in progress") and e:find("discard its progress"),
-    "in-progress tech refused with the reason")
+-- an engine-like force: writing research_queue makes q[1] the research in
+-- progress; a head switched away keeps its progress in saved_progress and a
+-- head coming back resumes from it (what 2.1.25 does, checked live)
+local function engine_force(queue, progress, max_len)
+  local real = fresh_force(queue, queue[1] or false, progress)
+  local saved = {}
+  local force = setmetatable({ saved = saved }, {
+    __index = function(_, k) return real[k] end,
+    __newindex = function(_, k, v)
+      if k ~= "research_queue" then rawset(real, k, v) return end
+      local q = {}
+      for i, t in ipairs(v) do if not max_len or i <= max_len then q[#q + 1] = t end end
+      local old = real.current_research
+      local new = q[1]
+      if old and (not new or new.name ~= old.name) then saved[old.name] = real.research_progress end
+      if new and (not old or new.name ~= old.name) then real.research_progress = saved[new.name] or 0 end
+      real.research_queue = q
+      real.current_research = new
+    end,
+  })
+  game = { forces = { player = force } }
+  return force
 end
 
-do -- a head still at 0% (waiting for a pack nobody makes) has nothing to discard: it can be cancelled
-  game = { forces = { player = fresh_force({ t_logi2, t_oil }, t_logi2, 0) } }
+do -- the research in progress can be removed: its progress is kept, not lost
+  local force = engine_force({ t_logi2, t_oil }, 0.4)
   local r = research.cancel_research({ technology = "logistics-2" })
-  check(r.removed == "logistics-2" and #r.queue == 1 and r.queue[1] == "oil-processing", "stuck 0% head removed")
-  game = { forces = { player = fresh_force({ t_logi2, t_oil }, t_logi2, 0.005) } }
-  r = research.cancel_research({ technology = "logistics-2" })
-  check(r.removed == "logistics-2", "a head under 1% counts as not started")
-  game = { forces = { player = fresh_force({ t_logi2, t_oil }, t_logi2, 0.05) } }
-  local e = err_of(function() research.cancel_research({ technology = "logistics-2" }) end)
-  check(e and e:find("discard its progress"), "a head at 5% is still refused")
+  check(r.removed == "logistics-2" and #r.queue == 1 and r.queue[1] == "oil-processing", "in-progress head removed")
+  check(r.kept_progress == 40, "reports the kept progress of the removed head")
+  check(force.saved["logistics-2"] == 0.4, "engine kept the head's progress")
+end
+
+do -- an infinite tech queued as several levels loses its last level; the one in progress keeps running
+  local t_inf = tech("steel-plate-productivity", { enabled = true, formula = "1.5^L*1000" })
+  local force = engine_force({ t_inf, t_inf, t_inf, t_oil }, 0.15)
+  force.technologies["steel-plate-productivity"] = t_inf
+  local r = research.cancel_research({ technology = "steel-plate-productivity" })
+  check(r.count == 1 and #r.queue == 3 and r.queue[1] == "steel-plate-productivity"
+    and r.queue[3] == "oil-processing", "last queued level removed, head kept")
+  check(r.kept_progress == nil and force.research_progress == 0.15, "head progress untouched")
+  r = research.cancel_research({ technology = "steel-plate-productivity", all = true })
+  check(r.count == 2 and #r.queue == 1 and r.queue[1] == "oil-processing", "all=true removes every level")
+  check(r.kept_progress == 15, "all=true reports the head's kept progress")
+end
+
+-- ---------------------------------------------------- start_research first
+
+do -- first=true puts an available tech in front; the previous head's progress is kept
+  local force = engine_force({ t_logi2, t_oil }, 0.4)
+  local r = research.start_research({ technology = "steel-processing", first = true })
+  check(r.first and r.queue[1] == "steel-processing" and r.queue[2] == "logistics-2" and #r.queue == 3,
+    "first=true: new tech at the front, rest in order")
+  check(r.paused == "logistics-2" and r.paused_progress == 40, "reports the paused head and its progress")
+  check(force.saved["logistics-2"] == 0.4 and force.current_research.name == "steel-processing", "engine switched")
+  r = research.start_research({ technology = "logistics-2", first = true })
+  check(r.queue[1] == "logistics-2" and #r.queue == 3, "a queued tech moves to the front without a duplicate")
+  check(force.research_progress == 0.4, "the old head resumes from its saved progress")
+  r = research.start_research({ technology = "logistics-2", first = true })
+  check(r.note == "already in progress", "first on the running tech is a no-op")
+end
+
+do -- first=true refuses what cannot be researched yet, and names what the engine dropped
+  engine_force({ t_logi2 }, 0)
+  local e = err_of(function() research.start_research({ technology = "fast-inserter", first = true }) end)
+  check(e and e:find("missing prerequisites: steel%-processing"), "first=true: missing prerequisite named")
+  e = err_of(function() research.start_research({ technology = "logistics", first = true }) end)
+  check(e and e:find("already researched"), "first=true: researched tech refused")
+  engine_force({ t_logi2, t_oil }, 0, 2)
+  local r = research.start_research({ technology = "steel-processing", first = true })
+  check(r.dropped and r.dropped[1] == "oil-processing", "a full queue's dropped tail is reported")
   game = { forces = { player = fresh_force() } }
 end
 

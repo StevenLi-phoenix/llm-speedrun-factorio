@@ -752,10 +752,23 @@ def register(app: MCPServer, game: Game) -> None:
         await game.call("say", {"text": text, **({"to": to} if to else {})})
         return f"Said to {to}." if to else "Said."
 
-    @tool("Queue a technology for research for your force.")
-    async def start_research(technology: str) -> str:
-        r = await game.call("start_research", {"technology": technology})
-        return f"Research queued: {r['technology']}."
+    @tool("Queue a technology for research for your force (at the end of the queue). first=true puts it at the front "
+          "so it starts now — the research it displaces keeps its progress and resumes from there later.")
+    async def start_research(technology: str,
+                             first: Annotated[bool, Field(description="put it at the front of the queue")] = False) -> str:
+        r = await game.call("start_research", {"technology": technology, **({"first": True} if first else {})})
+        if not r.get("first"):
+            return f"Research queued: {r['technology']}."
+        out = f"Research started now: {r['technology']}."
+        if r.get("note"):
+            out += f" ({r['note']})"
+        if r.get("paused"):
+            out += f" Paused {r['paused']} at {r.get('paused_progress', 0)}% (kept; it resumes from there)."
+        out += f" Queue now: {', '.join(as_list(r.get('queue'))) or 'empty'}."
+        dropped = as_list(r.get("dropped"))
+        if dropped:
+            out += f" WARNING: the queue was full and the engine dropped {', '.join(dropped)}."
+        return out
 
     @tool("Every technology for your force: internal name (exactly what start_research takes), display label, status "
           "(researched / in-progress / queued / available / trigger / locked), prerequisites, and the total research "
@@ -769,13 +782,17 @@ def register(app: MCPServer, game: Game) -> None:
         p = {k: v for k, v in (("status", status), ("search", search)) if v}
         return fmt.tech_tree(await game.call("list_technologies", p))
 
-    @tool("Remove a technology from the research queue — queued, not-yet-started techs only (the research in progress "
-          "is refused once it has progress; a head still under 1% can be removed, e.g. one that needs a science pack nobody "
-          "makes and blocks the queue). Returns the queue order after the removal.")
-    async def cancel_research(technology: str) -> str:
-        r = await game.call("cancel_research", {"technology": technology})
+    @tool("Remove a technology from the research queue, including the one in progress (its progress is kept and "
+          "resumes if it is queued again). A tech queued several times (levels of an infinite tech) loses its last "
+          "queued copy; all=true removes every copy. Returns the queue order after the removal.")
+    async def cancel_research(technology: str,
+                              all: Annotated[bool, Field(description="remove every queued copy")] = False) -> str:  # noqa: A002
+        r = await game.call("cancel_research", {"technology": technology, **({"all": True} if all else {})})
         q = ", ".join(as_list(r.get("queue"))) or "empty"
-        out = f"Removed {r['removed']} from the research queue. Queue now: {q}."
+        n = int(r.get("count") or 1)
+        out = f"Removed {r['removed']}{f' x{n}' if n > 1 else ''} from the research queue. Queue now: {q}."
+        if r.get("kept_progress") is not None:
+            out += f" Its progress ({r['kept_progress']}%) is kept and resumes if it is queued again."
         dropped = as_list(r.get("dropped"))
         if dropped:
             out += f" WARNING: the engine dropped {', '.join(dropped)} from the queue as well."
