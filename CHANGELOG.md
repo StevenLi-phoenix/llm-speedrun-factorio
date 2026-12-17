@@ -23,6 +23,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - factorio-mcp team mode (`factorio-mcp team --config F` on stdio, `factorio-mcp hub --config F` behind a relay hub): one MCP endpoint for many agents; every game tool takes `character` and `server`, one game app per (server, character) is bound on first use and released after idle, plus `team_status`, `team_board` and `play_guide`.
 - Mod 0.3.16: `set_settings` harness RPC (unscoped) changes the mod's own runtime-global settings (`factorio-mcp-*` only, matching types); a console command is refused ("only the owning player or the mod that made the setting"), so team mode applies its per-server `mod_settings` through it.
 - Mod 0.3.17: `trace_belt` dedupes transport lines against the previous run only (linear); in 2.1 every belt tile is its own line, and the all-pairs check made an 800-tile trace freeze a live server for ~25 s.
+- `team_status` flags a research queue holding only infinite technologies while finite ones are available, and characters with no call for 15+ minutes.
 - Team mode: a full `team_board` no longer refuses `append`; the oldest signed lines move to `board-<server>.archive.md` (`action: read_archive`). Game tool schemas declare `additionalProperties: false`.
 - Team mode logs the error text and arguments of every failed tool call.
 - Team mode: per-server `rules` (the owner's house rules) shown in `play_guide` and `team_status`, overriding the default "humans' buildings are theirs" rule.

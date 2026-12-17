@@ -353,3 +353,29 @@ async def test_full_board_moves_oldest_signed_lines_to_the_archive(server):
 async def test_game_tool_schemas_forbid_unknown_arguments(server):
     tools = {t["name"]: t for t in await server.list_tools()}
     assert tools["status"]["inputSchema"]["additionalProperties"] is False
+
+
+async def test_team_status_flags_infinite_only_research_and_stale_characters(server):
+    class Live(FakeRcon):
+        status = {"tick": 600, "paused": False, "players": [], "research": "steel-plate-productivity",
+                  "research_progress": 11, "research_queue": ["steel-plate-productivity"], "techs_done": 181,
+                  "techs_total": 320, "rockets_launched": 44, "infinite_only": True, "finite_available": 12}
+
+        async def exec(self, cmd):
+            if "finite_available" in cmd:
+                return json.dumps(self.status)
+            if '"ping"' in cmd:
+                return json.dumps({"ok": True, "data": {"factorio_version": "2.1.25", "mod_version": "0.3.17",
+                                                        "characters": [{"name": "nyx-mall", "idle_s": 1725},
+                                                                       {"name": "nyx-power", "idle_s": 3}]}})
+            return await super().exec(cmd)
+
+    server.servers["mini"].rcon = Live()
+    text, err = await call(server, "team_status")
+    assert not err
+    assert "! only infinite technologies are queued while 12 finite ones" in text
+    assert "nyx-mall: idle 1725s — no call for 28 min; is its agent still running?" in text
+    assert "nyx-power: idle 3s" in text and "nyx-power: idle 3s —" not in text
+    Live.status = {**Live.status, "infinite_only": False}
+    text, _ = await call(server, "team_status")
+    assert "only infinite" not in text
