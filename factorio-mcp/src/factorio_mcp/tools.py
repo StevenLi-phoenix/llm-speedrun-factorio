@@ -1333,7 +1333,8 @@ def register(app: MCPServer, game: Game) -> None:
         return fmt.platforms({"platforms": [r["platform"]]})
 
     @tool("Walk to the rocket silo at x,y and ride its rocket up to a platform parked above this planet (you arrive "
-          "inside its hub; the silo's cargo comes along). Needs a ready rocket (50 parts).")
+          "inside its hub). A rocket carrying you takes only you: cargo inserted into the silo stays there for its "
+          "next rocket, so send cargo with launch_rocket. Needs a ready rocket (50 parts).")
     async def ride_rocket(x: Coord, y: Coord, platform: str, wait_s: WaitS = None, replace: Replace = False) -> str:
         return await run_job({"type": "ride_rocket", "target": {"x": x, "y": y}, "platform": platform}, wait_s, replace)
 

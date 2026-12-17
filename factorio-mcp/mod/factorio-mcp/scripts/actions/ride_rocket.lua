@@ -1,8 +1,11 @@
 -- ride_rocket: walk into reach of a rocket silo and ride its rocket up to a
 -- space platform parked above this planet, like a player pressing "ride" in
--- the silo window. The silo's cargo goes up with you into the hub. The job
--- ends when you are on the platform (inside its hub; from there the platform
--- tools work and drop_to_planet takes you down again).
+-- the silo window. A rocket carrying a character takes only the character:
+-- the silo's cargo stays in the silo for its next rocket (seen live on 2.1.25,
+-- 500 metallurgic packs left behind while the launch record listed them), so
+-- the launch is recorded with no cargo and the result names what stayed. The
+-- job ends when you are on the platform (inside its hub; from there the
+-- platform tools work and drop_to_planet takes you down again).
 local companion = require("scripts.companion")
 local approach = require("scripts.actions.approach")
 local rocket = require("scripts.rocket")
@@ -48,7 +51,13 @@ function M.tick(task)
   if task._launched_tick then
     local here = space.platform_of_surface(c.surface)
     if here and here.name == task.platform and not c.cargo_pod then
-      return { status = "done", detail = "arrived on platform '" .. here.name .. "' (inside its hub)" }
+      local detail = "arrived on platform '" .. here.name .. "' (inside its hub)"
+      if task._left_cargo then
+        detail = detail .. string.format("; the silo's cargo did not come along (a rocket carrying a character "
+          .. "takes only the character): %s stays in the silo at (%.1f, %.1f) for its next rocket — send it "
+          .. "with launch_rocket", rocket.payload_text(task._left_cargo), task._silo_x, task._silo_y)
+      end
+      return { status = "done", detail = detail }
     end
     if game.tick - task._launched_tick > ARRIVE_TIMEOUT_TICKS then
       return { status = "failed", detail = "launched, but you have not arrived on the platform after 2 minutes" }
@@ -80,7 +89,7 @@ function M.tick(task)
     end
     return nil
   end
-  rocket.note_launch(silo, info.cargo)
+  rocket.note_launch(silo, {}) -- the record must not list cargo the rocket leaves behind
   local ok, res = pcall(function()
     return silo.launch_rocket({ type = defines.cargo_destination.station, station = p.hub }, c)
   end)
@@ -88,6 +97,10 @@ function M.tick(task)
     return { status = "failed", detail = "the silo refused the launch: " .. tostring(res) }
   end
   task._launched_tick = game.tick
+  local left = rocket.cargo(silo)
+  if next(left) then
+    task._left_cargo, task._silo_x, task._silo_y = left, silo.position.x, silo.position.y
+  end
   return nil
 end
 
