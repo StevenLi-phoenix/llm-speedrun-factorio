@@ -131,7 +131,7 @@ protocol).
 - `wait_s`, and the `timeout_s` of `job_wait` / `wait_for_events`, are capped at `max_wait_s`, because relays and chat
   apps give up on long calls. The tool list shows the cap.
 - Team tools: `team_status` (tick, humans online, research, rockets, platforms, the victory flag, every agent character),
-  `team_board` (a shared plan file per game: read, append signed lines, or write with a version check) and
+  `team_board` (a shared plan file per game: read, append signed lines, or write with a version check; when it is full, append moves the oldest signed lines to an archive that `read_archive` returns) and
   `play_guide` (how a team plays through this endpoint; it is also the server's MCP instructions).
 - Per game server:
   - `mod_settings` are applied once the game answers (e.g. `factorio-mcp-archive-minutes: 0` for a human's own world).

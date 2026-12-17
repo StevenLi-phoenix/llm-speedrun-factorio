@@ -52,6 +52,8 @@ DEFAULT_PROTOCOL = "2025-06-18"
 CHARACTER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$")
 SETTING_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 BOARD_MAX_CHARS = 16_000
+# a line team_board append wrote: "- [2026-12-17 08:23Z nyx-mall] ..."
+SIGNED_LINE_RE = re.compile(r"^- \[\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z [^\]]*\] ")
 TEAM_TOOLS = ("team_status", "team_board", "play_guide")
 # Tools whose timeout_s is a blocking wait in the tool call itself (elsewhere
 # timeout_s is a job's own limit and returns at once).
@@ -328,6 +330,7 @@ class MultiServer:
                     _cap_schema(spec, self.cfg.max_wait_s)
             schema["properties"] = {"character": char_prop, "server": server_prop, **props}
             schema["required"] = ["character", *[r for r in schema.get("required", []) if r != "character"]]
+            schema["additionalProperties"] = False  # the server rejects unknown arguments; say so up front
             d["inputSchema"] = schema
             out.append(d)
             self._game_tools.add(t.name)
@@ -349,12 +352,14 @@ class MultiServer:
             {
                 "name": "team_board",
                 "description": "The team's shared plan for one game, a text file kept across sessions. action read "
-                               "(default) returns {version, text}; append adds one line, signed with character; write "
-                               "replaces the whole text and needs the version you read (refused if someone changed it "
-                               f"since). At most {BOARD_MAX_CHARS} characters.",
+                               "(default) returns {version, text}; append adds one line, signed with character (when "
+                               "the board is full, its oldest signed lines move to the archive); write replaces the "
+                               "whole text and needs the version you read (refused if someone changed it since); "
+                               "read_archive returns the newest archived lines. "
+                               f"At most {BOARD_MAX_CHARS} characters.",
                 "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
                     "server": server_prop,
-                    "action": {"type": "string", "enum": ["read", "append", "write"], "default": "read"},
+                    "action": {"type": "string", "enum": ["read", "append", "write", "read_archive"], "default": "read"},
                     "text": {"type": "string", "maxLength": BOARD_MAX_CHARS,
                              "description": "append: the line to add; write: the new full text"},
                     "version": {"type": "string", "description": "write: the version from your last read"},
@@ -532,6 +537,9 @@ class MultiServer:
         except OSError:
             return ""
 
+    def _archive_path(self, server: str) -> Path:
+        return self.cfg.state_dir / f"board-{server}.archive.md"
+
     def _board_head(self, server: str) -> list[str]:
         text = self._board_read(server)
         if not text.strip():
@@ -546,6 +554,15 @@ class MultiServer:
         version = _version(text)
         if action == "read":
             return json.dumps({"version": version, "text": text}, ensure_ascii=False)
+        if action == "read_archive":
+            try:
+                archived = self._archive_path(server).read_text(encoding="utf-8")
+            except OSError:
+                archived = ""
+            tail = archived[-BOARD_MAX_CHARS:]
+            if len(archived) > len(tail):  # start at a whole line
+                tail = tail.split("\n", 1)[-1]
+            return json.dumps({"text": tail, "total_chars": len(archived)}, ensure_ascii=False)
         new = args.get("text")
         if not isinstance(new, str) or not new.strip():
             raise ToolError(f"team_board {action} needs text")
@@ -560,7 +577,24 @@ class MultiServer:
                                 f"merge your edit")
             text = new if new.endswith("\n") else new + "\n"
         else:
-            raise ToolError("action must be read, append or write")
+            raise ToolError("action must be read, append, write or read_archive")
+        archived: list[str] = []
+        if action == "append" and len(text) > BOARD_MAX_CHARS:
+            # a full board: move the oldest signed lines (never the plan above them, never the new line) to the archive
+            lines = text.splitlines(keepends=True)
+            signed = [i for i, ln in enumerate(lines[:-1]) if SIGNED_LINE_RE.match(ln)]
+            drop: set[int] = set()
+            size = len(text)
+            for i in signed:
+                if size <= BOARD_MAX_CHARS:
+                    break
+                drop.add(i)
+                size -= len(lines[i])
+            if size <= BOARD_MAX_CHARS and drop:
+                archived = [lines[i] for i in sorted(drop)]
+                text = "".join(ln for i, ln in enumerate(lines) if i not in drop)
+                with self._archive_path(server).open("a", encoding="utf-8") as f:
+                    f.writelines(archived)
         if len(text) > BOARD_MAX_CHARS:
             raise ToolError(f"the board would be {len(text)} characters (max {BOARD_MAX_CHARS}); write a shorter "
                             f"version that drops finished items")
@@ -569,8 +603,12 @@ class MultiServer:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
         log.info(json.dumps({"evt": "board", "server": server, "action": action, "character": character,
-                             "chars": len(text)}))
-        return json.dumps({"version": _version(text), "chars": len(text)})
+                             "chars": len(text), "archived": len(archived) or None}))
+        out = {"version": _version(text), "chars": len(text)}
+        if archived:
+            out["archived"] = (f"the board was full: its {len(archived)} oldest signed line(s) moved to the archive "
+                               f"(action read_archive)")
+        return json.dumps(out)
 
     # ------------------------------------------------------------ admin loop
 

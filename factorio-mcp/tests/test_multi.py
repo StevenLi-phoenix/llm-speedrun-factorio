@@ -327,3 +327,29 @@ async def test_failed_tool_log_carries_error_and_args(server, caplog):
     entries = [json.loads(r.getMessage()) for r in caplog.records if '"evt": "tool"' in r.getMessage()]
     assert entries and entries[-1]["ok"] is False and "character is required" in entries[-1]["error"]
     assert entries[-1]["args"] == "{}"
+
+
+async def test_full_board_moves_oldest_signed_lines_to_the_archive(server):
+    plan = "PLAN: keep this head\n"
+    _, err = await call(server, "team_board", action="write", text=plan)
+    assert not err
+    for i in range(40):
+        _, err = await call(server, "team_board", action="append", text=f"note {i:02d} " + "y" * 500, character="nyx-a")
+        assert not err
+    board = json.loads((await call(server, "team_board"))[0])["text"]
+    assert len(board) <= M.BOARD_MAX_CHARS
+    assert board.startswith(plan) and "note 39 " in board and "note 00 " not in board
+    arch = json.loads((await call(server, "team_board", action="read_archive"))[0])
+    assert arch["text"].startswith("- [") and "note 00 " in arch["text"] and arch["total_chars"] > 0
+    # the reply says what moved
+    text, err = await call(server, "team_board", action="append", text="z" * 900, character="nyx-a")
+    assert not err and "moved to the archive" in text
+    # a plan alone over the limit is still refused
+    text, err = await call(server, "team_board", action="write", text="p" * (M.BOARD_MAX_CHARS + 5),
+                           version=json.loads((await call(server, "team_board"))[0])["version"])
+    assert err and "max" in text
+
+
+async def test_game_tool_schemas_forbid_unknown_arguments(server):
+    tools = {t["name"]: t for t in await server.list_tools()}
+    assert tools["status"]["inputSchema"]["additionalProperties"] is False
