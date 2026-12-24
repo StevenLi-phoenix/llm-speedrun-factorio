@@ -109,10 +109,16 @@ class RconClient:
                             return body
 
                 body = await asyncio.wait_for(reply(), self.timeout_s)
-            except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError) as e:
+            except (asyncio.TimeoutError, asyncio.IncompleteReadError, OSError, RconError) as e:
                 # The stream position is unknown now — drop the connection.
                 self.close()
                 raise RconError(f"RCON command failed: {e!r}", sent=True) from e
+            except asyncio.CancelledError:
+                # The caller gave up mid-read (its own wait_for, a cancelled task): part of a
+                # reply may be consumed, so the next read would start mid-packet. Drop the
+                # connection; the next exec reconnects.
+                self.close()
+                raise
             return body.decode("utf-8", errors="replace")
 
     def close(self) -> None:
