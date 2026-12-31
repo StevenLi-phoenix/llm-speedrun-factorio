@@ -121,7 +121,9 @@ Other conventions:
 
 `serve` binds one character per process. A client that shares one MCP connection between several agents (a chat app
 whose subagents all use one connector, or a relay hub) uses team mode instead: `factorio-mcp team --config FILE`
-(stdio) or `factorio-mcp hub --config FILE` (dials a relay hub's WebSocket, see `src/factorio_mcp/hub.py` for the wire
+(stdio), `factorio-mcp http --config FILE` (plain JSON answers on `http://127.0.0.1:<http.port>/mcp`, default port
+8105; loopback only and without authentication, so publish it behind something that checks who calls) or
+`factorio-mcp hub --config FILE` (dials a relay hub's WebSocket, see `src/factorio_mcp/hub.py` for the wire
 protocol).
 
 - Every game tool takes two more arguments: `character` (required; each agent passes its own name on every call, and a
@@ -131,6 +133,7 @@ protocol).
 - `wait_s`, and the `timeout_s` of `job_wait` / `wait_for_events`, are capped at `max_wait_s`, because relays and chat
   apps give up on long calls. The tool list shows the cap.
 - Team tools: `team_status` (tick, humans online, research, rockets, platforms, the victory flag, every agent character),
+  `game_chat` (the last chat lines, at most 200, without a character and without moving any read cursor),
   `team_board` (a shared plan file per game: read, append signed lines, or write with a version check; when it is full, append moves the oldest signed lines to an archive that `read_archive` returns) and
   `play_guide` (how a team plays through this endpoint; it is also the server's MCP instructions).
 - Per game server:
@@ -138,7 +141,8 @@ protocol).
   - `rules` is the owner's house rules for that world (e.g. "tear down and rebuild the old factory freely; keep it modular"); `play_guide` and `team_status` show it, and it overrides the default "humans' buildings are theirs" rule.
   - With `idle_pause_minutes`, the game is paused (`game.tick_paused`) once no agent has called for that long and no
     human is connected. The next agent call resumes it, and so does a human joining (within `poll_s`). A pause someone
-    else made is left alone.
+    else made is left alone. Without it (or 0) this process never writes `game.tick_paused`, whatever an earlier
+    `paused.json` says.
   - The game server must run with `auto_pause` off. Otherwise nothing moves while no human is online.
 - Logs: one JSON line per tool call (`tool`, `character`, `server`, `ok`, `ms`), session open/close, pause/resume, and
   server online/offline, to stderr and `log_file`.
@@ -148,6 +152,7 @@ protocol).
   "machine": "game-box",
   "log_file": "~/factorio-team/bridge.log",
   "state_dir": "~/factorio-team/state",
+  "http": {"port": 8105},
   "hub": {"url": "wss://hub.example/mcp/factorio/ws", "token_file": "~/factorio-team/token.txt",
           "token_header": "x-factorio-token"},
   "default_server": "main",
