@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased] - 2026-12-17
 
 ### Changed
+- Team mode with `idle_pause_minutes` 0 never writes the pause state: a `paused.json` left from another world no longer makes the first call unpause the game, and `play_guide` no longer says the game gets paused.
 - Mod 0.3.15: the save archive runs only in worlds that have agent characters, so a human's own save with the mod enabled gets no `archive-*.zip`.
 - Mod 0.3.15: only the first rocket launch and launches made by an agent are announced in chat and the news footer; routine launches (Space Age supply rockets, humans) are counted, and `storage.rocket.launches` keeps the last 50.
 - Renamed the repository from `llm-play-factorio` to `llm-speedrun-factorio` (README title, game server name, `lpf` package description); the old name now belongs to a separate repository for casual play.
@@ -20,6 +21,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - The per-turn log line now ends in `calls=N results=Mc` (tool calls in the turn, total result chars) so token cost per call chain can be measured from `state/logs`.
 
 ### Added
+- `factorio-mcp http --config F`: team mode as a plain MCP endpoint on `http://127.0.0.1:<port>/mcp` (JSON answers, no session, loopback only), for a gateway that checks who may call; replaces dialing a relay hub.
+- Team tool `game_chat` (read-only): the last chat lines without a character and without moving a read cursor.
 - factorio-mcp team mode (`factorio-mcp team --config F` on stdio, `factorio-mcp hub --config F` behind a relay hub): one MCP endpoint for many agents; every game tool takes `character` and `server`, one game app per (server, character) is bound on first use and released after idle, plus `team_status`, `team_board` and `play_guide`.
 - Mod 0.3.16: `set_settings` harness RPC (unscoped) changes the mod's own runtime-global settings (`factorio-mcp-*` only, matching types); a console command is refused ("only the owning player or the mod that made the setting"), so team mode applies its per-server `mod_settings` through it.
 - Mod 0.3.20: `route_belt` / `route_pipe` check both endpoints before searching and say why one is unusable (inside an avoid area, unexplored, the ground takes no belt/pipe, trees or rocks, the entity there, or, for pipes, a foreign fluid connection pointing at it with the owner named and `port=fluid` suggested); before, nyx-space got "no legal path after 0 expansions" three times on Vulcanus.
